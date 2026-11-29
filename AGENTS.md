@@ -99,6 +99,8 @@ GitHub → repo → **Settings → Secrets and variables → Actions → New rep
 - Δεδομένα: `TODAY.DAT` → `Η/Μ Όνομα` ή `+Ν/-Ν Όνομα` (από το Πάσχα), `"…"` = αργία. Επίσημο όνομα· τα υποκοριστικά στο `NAMES.DAT`.
 - Κανόνας Αγ. Γεωργίου/Μάρκου στο `EventStore.Event.onYear()` — μην τον αφαιρέσεις.
 - Μπαταρία: **κανένα** background service. Ένα alarm/ημέρα (`setAndAllowWhileIdle`) + snooze + προαιρετικές επαναλήψεις ανά ώρα (`ACTION_REPEAT`, ακυρώνονται όταν ανοίξει η εφαρμογή).
+- Receiver ημέρας: **πρώτα** `schedule()` (αύριο), μετά τα υπόλοιπα. Η φωνή τρέχει σε `SpeechJob` (JobService), ποτέ μέσα στον receiver.
+- Ξυπνητήρια με `wakeAt()` (ακριβής ώρα αν επιτρέπεται μέσω USE_EXACT_ALARM, αλλιώς σχεδόν-ακριβής).
 - Φωνή (`Speech.kt`): TTS του κινητού, μόνο αν είναι ανοιχτή η ρύθμιση `voice` και το κινητό ΔΕΝ είναι σε σίγαση· χρειάζεται το `<queries> TTS_SERVICE` στο manifest.
 - Ευχές: «λέξη/κατάληξη» (ευτυχισμένος/η, γερός/γερή) → `Wishes.applyGender` με φύλο από `Names.gender` (ή χειροκίνητο `genderMap`).
 - Viber: δεν δέχεται κείμενο μέσω share → πρόχειρο + `viber://chat?number=` (μην το γυρίσεις σε ACTION_SEND).

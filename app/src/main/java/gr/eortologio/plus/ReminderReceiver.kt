@@ -29,19 +29,19 @@ class ReminderReceiver : BroadcastReceiver() {
             val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Eortologio:notify")
             try {
-                wl?.acquire(60_000)
+                wl?.acquire(30_000)
                 when (action) {
                     ACTION_SNOOZE -> snooze(app, intent.getIntExtra(EXTRA_MIN, 60))
                     ACTION_SHOW -> {
                         val day = intent.getStringExtra(EXTRA_DAY)
-                        if ((day == null || day == LocalDate.now().toString()) && post(app, snoozed = true)) Speech.announceIfOn(app)
+                        if ((day == null || day == LocalDate.now().toString()) && post(app, snoozed = true)) SpeechJob.enqueue(app)
                     }
                     ACTION_REPEAT -> {
                         val day = intent.getStringExtra(EXTRA_DAY)
                         val left = intent.getIntExtra(EXTRA_LEFT, 0)
                         // Επανάληψη μόνο την ίδια μέρα (αν ο χρήστης άνοιξε την εφαρμογή, το alarm έχει ήδη ακυρωθεί)
                         if (day == LocalDate.now().toString() && post(app, snoozed = false)) {
-                            Speech.announceIfOn(app)
+                            SpeechJob.enqueue(app)
                             if (left > 1) scheduleRepeat(app, left - 1)
                         }
                     }
@@ -61,6 +61,8 @@ class ReminderReceiver : BroadcastReceiver() {
                         nm(app)?.cancel(NOTIF_SMS)
                     }
                     else -> try {
+                        // ΠΡΩΤΑ το αυριανό ξυπνητήρι: ό,τι κι αν συμβεί παρακάτω, η ειδοποίηση της επόμενης μέρας δεν χάνεται
+                        schedule(app)
                         var sent: List<String>? = null
                         if (AutoWishes.enabled(app) && !AutoWishes.cancelledToday(app)) {
                             if (AutoWishes.confirmFirst(app)) askBeforeSending(app) else sent = AutoWishes.sendToday(app)
@@ -69,9 +71,9 @@ class ReminderReceiver : BroadcastReceiver() {
                         TodayWidget.updateAll(app)
                         if (shown) {
                             scheduleRepeat(app, Speech.repeats(app))
-                            Speech.announceIfOn(app)
+                            SpeechJob.enqueue(app)
                         }
-                    } finally {
+                    } catch (_: Exception) {
                         schedule(app)
                     }
                 }
@@ -123,7 +125,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val now = LocalDateTime.now()
             var next = now.toLocalDate().atTime(Prefs.hour(ctx), Prefs.minute(ctx))
             if (!next.isAfter(now)) next = next.plusDays(1)
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), p)
+            wakeAt(am, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), p)
         }
 
         /** Ο χρήστης άνοιξε την εφαρμογή (είδε τις γιορτές) → ακυρώνονται οι επαναλήψεις που εκκρεμούν. */
@@ -136,8 +138,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val am = am(ctx) ?: return
             if (count <= 0) { am.cancel(pending(ctx, ACTION_REPEAT, RC_REPEAT, null)); return }
             val extra = Intent().putExtra(EXTRA_DAY, LocalDate.now().toString()).putExtra(EXTRA_LEFT, count)
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 60 * 60_000L,
-                pending(ctx, ACTION_REPEAT, RC_REPEAT, extra))
+            wakeAt(am, System.currentTimeMillis() + 60 * 60_000L, pending(ctx, ACTION_REPEAT, RC_REPEAT, extra))
         }
 
         /** Ανανέωση widget λίγο μετά τα μεσάνυχτα — μόνο αν υπάρχει widget (αλλιώς κανένα επιπλέον ξύπνημα). */
@@ -150,6 +151,20 @@ class ReminderReceiver : BroadcastReceiver() {
             am.set(AlarmManager.RTC, whenMs, m) // RTC (όχι WAKEUP): ανανεώνεται όταν ανοίξει η οθόνη
         }
 
+        /**
+         * Ξυπνητήρι στην ακριβή ώρα όταν επιτρέπεται (USE_EXACT_ALARM / SCHEDULE_EXACT_ALARM), αλλιώς σχεδόν-ακριβές.
+         * Είναι λίγα ξυπνήματα την ημέρα, οπότε η ακρίβεια δεν κοστίζει σε μπαταρία.
+         */
+        private fun wakeAt(am: AlarmManager, whenMs: Long, pi: PendingIntent) {
+            val exact = android.os.Build.VERSION.SDK_INT < 31 || try { am.canScheduleExactAlarms() } catch (_: Exception) { false }
+            try {
+                if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, pi)
+                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, pi)
+            } catch (_: SecurityException) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, pi)
+            }
+        }
+
         private fun pending(ctx: Context, action: String, rc: Int, extras: Intent?): PendingIntent {
             val i = Intent(ctx, ReminderReceiver::class.java).setAction(action)
             if (extras != null) i.putExtras(extras)
@@ -160,8 +175,7 @@ class ReminderReceiver : BroadcastReceiver() {
             nm(ctx)?.cancel(NOTIF_ID)
             val am = am(ctx) ?: return
             val extra = Intent().putExtra(EXTRA_DAY, LocalDate.now().toString())
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + minutes * 60_000L,
-                pending(ctx, ACTION_SHOW, RC_SNOOZE, extra))
+            wakeAt(am, System.currentTimeMillis() + minutes * 60_000L, pending(ctx, ACTION_SHOW, RC_SNOOZE, extra))
         }
 
         fun ensureChannel(ctx: Context) {
@@ -201,6 +215,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val people = hits.map { it.person.displayName + if (it.birthday) " 🎂" else "" }
 
             for (e in store.editable()) {
+                if (!e.phone.isNullOrEmpty() && e.next(today) == today) continue // ήδη στις «επαφές σου» (όχι διπλή αναφορά)
                 val n = e.next(today)
                 val d = EventStore.daysUntil(today, n)
                 if (d == 0L) {

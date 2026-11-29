@@ -78,7 +78,13 @@ import java.util.UUID
 @Composable
 fun <R> rememberLoad(vararg keys: Any?, calc: () -> R): R? {
     val state = produceState<R?>(initialValue = null, *keys) {
-        value = try { withContext(Dispatchers.Default) { calc() } } catch (e: Exception) { value }
+        value = try {
+            withContext(Dispatchers.Default) { calc() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // άλλαξε το κλειδί / έκλεισε η οθόνη: σταμάτα κανονικά
+        } catch (e: Exception) {
+            value // κράτα τα προηγούμενα δεδομένα αντί για crash
+        }
     }
     return state.value
 }

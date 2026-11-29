@@ -32,7 +32,7 @@ object Repo {
             longWeekend = Church.longWeekends(today, 45).firstOrNull(),
             contactsGranted = ContactSync.granted(ctx),
             hits = ContactSync.hits(ctx, store, today, 1),
-            personalToday = store.editable().filter { it.onYear(today.year) == today }.distinctBy { it.id },
+            personalToday = store.editable().filter { it.phone.isNullOrEmpty() && it.onYear(today.year) == today }.distinctBy { it.id },
             upcoming = (1..14).mapNotNull { i ->
                 val d = today.plusDays(i.toLong())
                 store.on(d).takeIf { it.isNotEmpty() }?.let { d to it }

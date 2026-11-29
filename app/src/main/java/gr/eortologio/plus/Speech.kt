@@ -47,7 +47,8 @@ object Speech {
         val hits = ContactSync.hits(ctx, store, today, 0)
         val named = hits.filter { !it.birthday }.map { withArticle(it.person.callName(), Wishes.gender(ctx, it.person)) }.distinct().take(6)
         val bdays = hits.filter { it.birthday }.map { withArticle(it.person.callName(), Wishes.gender(ctx, it.person)) }.distinct().take(6)
-        val personal = store.editable().filter { it.next(today) == today }.map { it.title }.take(3)
+        // όσα «Δικά μου» είναι συνδεδεμένα με επαφή υπάρχουν ήδη στα hits (όχι διπλή αναφορά)
+        val personal = store.editable().filter { it.phone.isNullOrEmpty() && it.next(today) == today }.map { it.title }.take(3)
         val sb = StringBuilder(if (T.en()) "Good morning! " else greeting())
         if (named.isNotEmpty()) {
             sb.append(if (T.en()) "Today is the name day of " + joinAnd(named) + ". "
