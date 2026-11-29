@@ -47,6 +47,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,8 @@ class Actions(
     val message: (Dlg) -> Unit,
     val choose: (Choice) -> Unit,
     val openAppSettings: () -> Unit,
+    val exportIcs: () -> Unit,
+    val pickBackupFolder: () -> Unit,
 )
 
 val LocalActions = staticCompositionLocalOf<Actions> { error("Actions not provided") }
@@ -102,7 +106,14 @@ class MainActivity : ComponentActivity() {
         )
         if (savedInstanceState == null) handleIntent(intent)
         Thread { try { ReminderReceiver.schedule(applicationContext) } catch (_: Exception) {} }.start()
-        setContent { AppTheme(dark) { App(vm) } }
+        val bigText = Prefs.sp(this).getBoolean("bigText", false)
+        setContent {
+            AppTheme(dark) {
+                // «Μεγάλα γράμματα»: +20% σε όλα τα κείμενα (πάνω από τη ρύθμιση του κινητού)
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * if (bigText) 1.2f else 1f)) { App(vm) }
+            }
+        }
         vm.checkOta(manual = false)
     }
 
@@ -121,7 +132,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.refresh() // ενημερώνει κατάσταση αδειών/μπαταρίας όταν επιστρέφουμε από τις Ρυθμίσεις
         val app = applicationContext
-        Thread { ReminderReceiver.markSeen(app); TodayWidget.updateAll(app) }.start()
+        Thread { ReminderReceiver.markSeen(app); TodayWidget.updateAll(app); AutoBackup.runIfDue(app) }.start()
     }
 
     private fun handleIntent(i: Intent?) {
@@ -205,6 +216,28 @@ fun App(vm: AppViewModel) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) pendingImport = uri
     }
+    val icsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
+        if (uri != null) Thread {
+            val msg = try {
+                val n = Ics.write(ctx, uri)
+                T.t("Αποθηκεύτηκε ✓ ") + n + T.t(" γεγονότα")
+            } catch (e: Exception) { T.t("Αποτυχία: ") + e.message }
+            activity.runOnUiThread {
+                toast(msg)
+                dlg = Dlg(T.t("📅 Εισαγωγή στο ημερολόγιο"),
+                    T.t("Το αρχείο .ics αποθηκεύτηκε.\n\n• Samsung / Outlook / άλλα: άνοιξέ το από τα «Αρχεία» και διάλεξε το ημερολόγιο.\n• Google Calendar: από υπολογιστή, calendar.google.com → Ρυθμίσεις → Εισαγωγή → διάλεξε το αρχείο."))
+            }
+        }.start()
+    }
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) Thread {
+            val ok = try { AutoBackup.setFolder(ctx, uri); AutoBackup.runNow(ctx) } catch (_: Exception) { false }
+            activity.runOnUiThread {
+                toast(if (ok) T.t("Το αυτόματο αντίγραφο ενεργοποιήθηκε ✓") else T.t("Δεν ήταν δυνατή η εγγραφή σε αυτόν τον φάκελο"))
+                vm.refresh()
+            }
+        }.start()
+    }
 
     val actions = remember {
         Actions(
@@ -263,6 +296,12 @@ fun App(vm: AppViewModel) {
             message = { dlg = it },
             choose = { choice = it },
             openAppSettings = { openAppSettings() },
+            exportIcs = {
+                try { icsLauncher.launch("eortologio-" + LocalDate.now().year + ".ics") } catch (_: Exception) { toast(T.t("Δεν υποστηρίζεται σε αυτή τη συσκευή")) }
+            },
+            pickBackupFolder = {
+                try { folderLauncher.launch(null) } catch (_: Exception) { toast(T.t("Δεν υποστηρίζεται σε αυτή τη συσκευή")) }
+            },
         )
     }
 

@@ -45,6 +45,10 @@ class ReminderReceiver : BroadcastReceiver() {
                             if (left > 1) scheduleRepeat(app, left - 1)
                         }
                     }
+                    ACTION_EVENING -> {
+                        val day = intent.getStringExtra(EXTRA_DAY)
+                        if (day == LocalDate.now().toString()) postForgotten(app)
+                    }
                     ACTION_MIDNIGHT -> {
                         EventStore.get(app).invalidate()
                         TodayWidget.updateAll(app)
@@ -73,6 +77,8 @@ class ReminderReceiver : BroadcastReceiver() {
                             scheduleRepeat(app, Speech.repeats(app))
                             SpeechJob.enqueue(app)
                         }
+                        scheduleEvening(app)
+                        AutoBackup.runIfDue(app)
                     } catch (_: Exception) {
                         schedule(app)
                     }
@@ -94,6 +100,7 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_AUTOSMS_CANCEL = "gr.eortologio.plus.AUTOSMS_CANCEL"
         const val ACTION_MIDNIGHT = "gr.eortologio.plus.MIDNIGHT"
         const val ACTION_REPEAT = "gr.eortologio.plus.REPEAT"
+        const val ACTION_EVENING = "gr.eortologio.plus.EVENING"
         const val EXTRA_LEFT = "left"
         const val EXTRA_MIN = "minutes"
         const val EXTRA_DAY = "day"
@@ -104,6 +111,8 @@ class ReminderReceiver : BroadcastReceiver() {
         private const val RC_SMS = 43
         private const val RC_MIDNIGHT = 44
         private const val RC_REPEAT = 45
+        private const val RC_EVENING = 46
+        const val NOTIF_FORGOT = 44
         const val CONFIRM_MINUTES = 60
         private const val COLOR = 0xff6657dd.toInt()
 
@@ -126,6 +135,47 @@ class ReminderReceiver : BroadcastReceiver() {
             var next = now.toLocalDate().atTime(Prefs.hour(ctx), Prefs.minute(ctx))
             if (!next.isAfter(now)) next = next.plusDays(1)
             wakeAt(am, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), p)
+        }
+
+        // ---------------- «Ξέχασες κάποιον;» ----------------
+        fun forgotOn(ctx: Context) = Prefs.sp(ctx).getBoolean("forgotReminder", true)
+        fun forgotHour(ctx: Context) = Prefs.sp(ctx).getInt("forgotHour", 19)
+
+        /** Μόνο αν σήμερα γιορτάζει/έχει γενέθλια κάποια επαφή: ένα ξύπνημα το απόγευμα. */
+        fun scheduleEvening(ctx: Context) {
+            val am = am(ctx) ?: return
+            val pi = pending(ctx, ACTION_EVENING, RC_EVENING, Intent().putExtra(EXTRA_DAY, LocalDate.now().toString()))
+            am.cancel(pi)
+            if (!forgotOn(ctx) || !Prefs.sp(ctx).getBoolean("notifications", true)) return
+            val at = LocalDate.now().atTime(forgotHour(ctx), 0)
+            if (!at.isAfter(LocalDateTime.now())) return
+            if (ContactSync.hits(ctx, EventStore.get(ctx), LocalDate.now(), 0).isEmpty()) return
+            wakeAt(am, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
+        }
+
+        /** Επαφές που γιορτάζουν σήμερα και ΔΕΝ πήραν ακόμα ευχή (ούτε χειροκίνητα ούτε με αυτόματο SMS). */
+        fun forgotten(ctx: Context): List<Hit> {
+            val done = WishLog.wishedToday(ctx)
+            return ContactSync.hits(ctx, EventStore.get(ctx), LocalDate.now(), 0)
+                .filter { it.person.key !in done }.distinctBy { it.person.key }
+        }
+
+        fun postForgotten(ctx: Context) {
+            if (!forgotOn(ctx) || !Prefs.canNotify(ctx)) return
+            val nm = nm(ctx) ?: return
+            val list = forgotten(ctx)
+            if (list.isEmpty()) return
+            ensureChannel(ctx)
+            val who = list.joinToString(", ") { it.person.displayName + if (it.birthday) " 🎂" else "" }
+            val title = if (list.size == 1) T.t("Ξέχασες να ευχηθείς στον/στην ") + list[0].person.callName() + ";"
+            else T.t("Ξέχασες κάποιον; ") + list.size + T.t(" επαφές περιμένουν ευχές")
+            val pi = openIntent(ctx, 113, "contacts")
+            nm.notify(NOTIF_FORGOT, Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_event).setColor(COLOR)
+                .setContentTitle(title).setContentText(who)
+                .setStyle(Notification.BigTextStyle().bigText(T.t("Δεν έχεις στείλει ακόμα ευχές σε: ") + who))
+                .setContentIntent(pi).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER)
+                .addAction(Notification.Action.Builder(null, T.t("💬 Ευχές τώρα"), pi).build())
+                .build())
         }
 
         /** Ο χρήστης άνοιξε την εφαρμογή (είδε τις γιορτές) → ακυρώνονται οι επαναλήψεις που εκκρεμούν. */

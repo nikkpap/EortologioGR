@@ -1,5 +1,10 @@
 package gr.eortologio.plus
 
+import androidx.compose.material.icons.rounded.Mic
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.speech.RecognizerIntent
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -74,6 +79,12 @@ fun TodayScreen(vm: AppViewModel) {
 private fun SearchBar(query: String, onChange: (String) -> Unit) {
     val p = LocalPal.current
     val focus = LocalFocusManager.current
+    val ctx = LocalContext.current
+    // 🎤 Φωνητική αναζήτηση: «πότε γιορτάζει η Δέσποινα;» → «Δέσποινα»
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@rememberLauncherForActivityResult
+        onChange(cleanSpoken(said))
+    }
     TextField(
         value = query, onValueChange = onChange,
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -81,6 +92,14 @@ private fun SearchBar(query: String, onChange: (String) -> Unit) {
         leadingIcon = { Icon(Icons.Rounded.Search, null, tint = p.sub) },
         trailingIcon = {
             if (query.isNotEmpty()) IconButton(onClick = { onChange(""); focus.clearFocus() }) { Icon(Icons.Rounded.Close, T.t("Καθαρισμός"), tint = p.sub) }
+            else IconButton(onClick = {
+                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (T.en()) "en-US" else "el-GR")
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, T.t("Πες ένα όνομα, π.χ. «πότε γιορτάζει η Δέσποινα»"))
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                try { voice.launch(i) } catch (_: Exception) { Wishes.toast(ctx, T.t("Η φωνητική αναζήτηση δεν υπάρχει σε αυτό το κινητό")) }
+            }) { Icon(Icons.Rounded.Mic, T.t("Φωνητική αναζήτηση"), tint = p.accent) }
         },
         singleLine = true,
         shape = RoundedCornerShape(20.dp),
@@ -256,4 +275,13 @@ private fun LazyListScope.searchResults(r: Repo.SearchData, today: LocalDate, vm
         }
     }
     item(key = "sp") { Spacer(Modifier.height(8.dp)) }
+}
+
+/** «Πότε γιορτάζει η Δέσποινα;» → «Δέσποινα» · «when is Maria's name day» → «Maria». */
+fun cleanSpoken(said: String): String {
+    val skip = setOf("πότε", "ποτε", "γιορτάζει", "γιορταζει", "γιορτάζουν", "γιορταζουν", "γιορτή", "γιορτη", "η", "ο", "οι", "του", "της",
+        "το", "την", "τον", "ποιος", "ποια", "πότε", "είναι", "ειναι", "when", "is", "the", "name", "day", "of", "does", "celebrate", "nameday", "s")
+    return said.replace(Regex("[?;!.,'’]"), " ").split(Regex("\\s+"))
+        .filter { it.isNotBlank() && it.lowercase(Names.EL) !in skip }
+        .joinToString(" ").trim().ifEmpty { said.trim() }
 }

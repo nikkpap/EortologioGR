@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Εορτολόγιο+</string>
     <string name="widget_desc">Ποιοι γιορτάζουν σήμερα και ποιες επαφές σου</string>
+    <string name="widget_small_desc">Μικρό: ποιοι γιορτάζουν σήμερα</string>
+    <string name="widget_small_label">Σήμερα (μικρό)</string>
 </resources>

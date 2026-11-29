@@ -125,12 +125,14 @@ object Wishes {
     }
 
     fun sms(ctx: Context, h: Hit) {
+        WishLog.record(ctx, h.person, "SMS")
         val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(h.person.phone ?: "")))
             .putExtra("sms_body", message(ctx, h))
         start(ctx, i, T.t("Δεν βρέθηκε εφαρμογή μηνυμάτων"))
     }
 
     fun whatsapp(ctx: Context, h: Hit) {
+        WishLog.record(ctx, h.person, "WhatsApp")
         val num = intl(h.person.phone)
         if (num.isEmpty()) { share(ctx, h, "com.whatsapp"); return }
         val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$num?text=" + Uri.encode(message(ctx, h))))
@@ -143,6 +145,7 @@ object Wishes {
      * → ο χρήστης κάνει «Επικόλληση» και «Αποστολή».
      */
     fun viber(ctx: Context, h: Hit) {
+        WishLog.record(ctx, h.person, "Viber")
         val msg = message(ctx, h)
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
             ?.setPrimaryClip(ClipData.newPlainText(T.t("Ευχές"), msg))
@@ -158,11 +161,13 @@ object Wishes {
     }
 
     fun call(ctx: Context, h: Hit) {
+        WishLog.record(ctx, h.person, T.t("Κλήση"))
         val ph = h.person.phone ?: run { toast(ctx, T.t("Η επαφή δεν έχει τηλέφωνο")); return }
         start(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(ph))), T.t("Δεν βρέθηκε εφαρμογή κλήσεων"))
     }
 
     fun copy(ctx: Context, h: Hit) {
+        WishLog.record(ctx, h.person, T.t("Αντιγραφή"))
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText(T.t("Ευχές"), message(ctx, h)))
         toast(ctx, T.t("Αντιγράφηκε"))
@@ -170,6 +175,7 @@ object Wishes {
 
     /** Κοινοποίηση κειμένου· αν δοθεί πακέτο, πάει κατευθείαν σε αυτή την εφαρμογή. */
     fun share(ctx: Context, h: Hit, pkg: String?) {
+        WishLog.record(ctx, h.person, pkg?.substringAfterLast('.') ?: T.t("Άλλη εφαρμογή"))
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message(ctx, h))
         if (pkg != null) {
             i.setPackage(pkg)

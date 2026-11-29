@@ -10,7 +10,7 @@ import java.util.Date
 /** Αντίγραφο ασφαλείας: «Δικά μου» + ρυθμίσεις (μηνύματα, εξαιρέσεις, οικογένεια) σε αρχείο JSON. */
 object Backup {
     /** Ρυθμίσεις που ΔΕΝ μεταφέρονται (εσωτερικές / ανά συσκευή). */
-    private val SKIP = setOf("lastOta", "autoSmsDay", "autoSmsDone", "autoSmsCancelDay", "askedNotif", "guideDone", "askedSms")
+    private val SKIP = setOf("lastOta", "autoSmsDay", "autoSmsDone", "autoSmsCancelDay", "askedNotif", "guideDone", "askedSms", "autoBackupUri", "autoBackupLast", "voiceName")
 
     fun export(ctx: Context): String {
         val root = JSONObject()
