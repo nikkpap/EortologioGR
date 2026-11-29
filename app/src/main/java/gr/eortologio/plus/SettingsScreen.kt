@@ -197,7 +197,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     scope.launch {
                         val text = withContext(Dispatchers.IO) { Speech.compose(ctx) } ?: T.t("Σήμερα δεν γιορτάζει κανείς από τις επαφές σου. Χρόνια πολλά σε όλους!")
                         val ok = withContext(Dispatchers.IO) { Speech.speakBlocking(ctx, text) }
-                        if (!ok) a.message(installVoiceDlg(ctx))
+                        if (!ok && !Speech.inCall(ctx)) a.message(installVoiceDlg(ctx))
                     }
                 }
             }

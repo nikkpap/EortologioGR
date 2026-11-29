@@ -100,11 +100,28 @@ object Speech {
         return am.ringerMode == AudioManager.RINGER_MODE_NORMAL
     }
 
-    /** Ανακοίνωση της ημέρας, αν είναι ανοιχτή η ρύθμιση. Τρέχει σε background thread (μπλοκάρει έως ~40″). */
-    fun announceIfOn(ctx: Context) {
-        if (!enabled(ctx) || !ringerAllows(ctx)) return
-        val text = try { compose(ctx) } catch (_: Exception) { null } ?: return
-        speakBlocking(ctx, text)
+    /** Μιλάει ο χρήστης στο τηλέφωνο (κλήση κινητού ή Viber/WhatsApp/Messenger κ.λπ.) ή χτυπάει τηλέφωνο; */
+    fun inCall(ctx: Context): Boolean {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION ||
+            am.mode == AudioManager.MODE_RINGTONE ||
+            (android.os.Build.VERSION.SDK_INT >= 33 && am.mode == AudioManager.MODE_CALL_SCREENING)
+    }
+
+    enum class Result { DONE, SKIPPED, BUSY }
+
+    /**
+     * Ανακοίνωση της ημέρας, αν είναι ανοιχτή η ρύθμιση. Background thread (μπλοκάρει έως ~40″).
+     * BUSY = ο χρήστης μιλάει στο τηλέφωνο (ή ήρθε κλήση στη μέση) → να ξαναδοκιμάσουμε μετά την κλήση.
+     */
+    fun announceIfOn(ctx: Context): Result {
+        if (!enabled(ctx) || !ringerAllows(ctx)) return Result.SKIPPED
+        if (inCall(ctx)) return Result.BUSY
+        val text = try { compose(ctx) } catch (_: Exception) { null } ?: return Result.SKIPPED
+        return when (speak(ctx, text)) {
+            SpeakResult.INTERRUPTED -> Result.BUSY
+            else -> Result.DONE
+        }
     }
 
     private fun connect(ctx: Context): TextToSpeech? {
@@ -153,17 +170,32 @@ object Speech {
         return "female" in n || Regex("[-_#]f(\\d|-|_|$)").containsMatchIn(n) || "-x-vfz" in n || "-x-ela" in n
     }
 
+    enum class SpeakResult { OK, FAILED, INTERRUPTED }
+
     /** Μιλάει το κείμενο και περιμένει να τελειώσει. ΜΗΝ το καλείς από το main thread. */
-    fun speakBlocking(ctx: Context, text: String): Boolean {
-        val tts = connect(ctx) ?: return false
+    fun speakBlocking(ctx: Context, text: String): Boolean = speak(ctx, text) == SpeakResult.OK
+
+    /** Όπως το speakBlocking, αλλά σταματά αμέσως αν έρθει κλήση (απώλεια audio focus) και το αναφέρει. */
+    fun speak(ctx: Context, text: String): SpeakResult {
+        val tts = connect(ctx) ?: return SpeakResult.FAILED
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
+        val done = CountDownLatch(1)
+        val interrupted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs)
+            .setOnAudioFocusChangeListener { change ->
+                // Κλήση / άλλη εφαρμογή ήχου πήρε τον ήχο → σταματάμε αμέσως (όχι φωνή μέσα στο τηλεφώνημα)
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    interrupted.set(true)
+                    try { tts.stop() } catch (_: Exception) {}
+                    done.countDown()
+                }
+            }.build()
         try {
             val loc = locale()
-            if (tts.isLanguageAvailable(loc) < TextToSpeech.LANG_AVAILABLE) return false
+            if (tts.isLanguageAvailable(loc) < TextToSpeech.LANG_AVAILABLE) return SpeakResult.FAILED
             tts.language = loc
             val want = Prefs.sp(ctx).getString("voiceName", "") ?: ""
             val list = usable(tts, loc)
@@ -172,7 +204,6 @@ object Speech {
             tts.setPitch(1.08f)      // λίγο πιο ψηλά: πιο φιλικός, «γυναικείος» τόνος
             tts.setSpeechRate(0.92f) // λίγο πιο αργά: πιο ανθρώπινο
             tts.setAudioAttributes(attrs)
-            val done = CountDownLatch(1)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) = done.countDown()
@@ -180,11 +211,17 @@ object Speech {
                 override fun onError(id: String?) = done.countDown()
                 override fun onError(id: String?, errorCode: Int) = done.countDown()
             })
-            am?.requestAudioFocus(focus)
-            if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eortologio") != TextToSpeech.SUCCESS) return false
-            return done.await(40, TimeUnit.SECONDS)
+            if (inCall(ctx)) return SpeakResult.INTERRUPTED
+            if (am != null && am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_FAILED) return SpeakResult.INTERRUPTED
+            if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "eortologio") != TextToSpeech.SUCCESS) return SpeakResult.FAILED
+            val finished = done.await(40, TimeUnit.SECONDS)
+            return when {
+                interrupted.get() || inCall(ctx) -> SpeakResult.INTERRUPTED
+                finished -> SpeakResult.OK
+                else -> SpeakResult.FAILED
+            }
         } catch (_: Exception) {
-            return false
+            return SpeakResult.FAILED
         } finally {
             try { am?.abandonAudioFocusRequest(focus) } catch (_: Exception) {}
             try { tts.stop(); tts.shutdown() } catch (_: Exception) {}
