@@ -18,6 +18,20 @@ Supports Android 8.0+ (API 26+). Installs as `gr.eortologio.plus`.
 - Step-by-step setup guide on first run
 - OTA: checks GitHub Releases, downloads and installs the signed APK (same signing key required)
 
+## Screenshots / Στιγμιότυπα
+
+| Σήμερα | Ημερολόγιο | Επαφές | Δικά μου | Ρυθμίσεις |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/el-today.jpg" width="160"> | <img src="docs/screenshots/el-calendar.jpg" width="160"> | <img src="docs/screenshots/el-contacts.jpg" width="160"> | <img src="docs/screenshots/el-personal.jpg" width="160"> | <img src="docs/screenshots/el-settings.jpg" width="160"> |
+
+<details><summary>English · dark theme</summary>
+
+| Today | Calendar | Contacts | My dates | Settings |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/en-today.jpg" width="160"> | <img src="docs/screenshots/en-calendar.jpg" width="160"> | <img src="docs/screenshots/en-contacts.jpg" width="160"> | <img src="docs/screenshots/en-personal.jpg" width="160"> | <img src="docs/screenshots/en-settings.jpg" width="160"> |
+
+</details>
+
 ## Build
 Android Studio, JDK 17, Kotlin 2.1, Jetpack Compose (BOM 2024.12), Android Gradle Plugin 8.9.2, Gradle 8.11.1.
 Run `gradle :app:assembleDebug` to generate a development APK.
