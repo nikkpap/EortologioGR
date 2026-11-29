@@ -26,6 +26,7 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
+        <provider android:name=".CardProvider" android:authorities="${applicationId}.cards" android:exported="false" android:grantUriPermissions="true"/>
         <provider android:name=".UpdateProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"/>
         <activity
             android:name=".MainActivity"
@@ -39,6 +40,10 @@
         <receiver android:name=".TodayWidget" android:exported="false" android:label="Σήμερα γιορτάζουν">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info"/>
+        </receiver>
+        <receiver android:name=".TodayWidgetSmall" android:exported="false" android:label="@string/widget_small_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_info"/>
         </receiver>
         <receiver android:name=".BootReceiver" android:enabled="true" android:exported="false">
             <intent-filter>

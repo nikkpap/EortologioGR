@@ -107,6 +107,7 @@ object AutoWishes {
                 if (parts.size > 1) sms.sendMultipartTextMessage(num, null, parts, null, null)
                 else sms.sendTextMessage(num, null, msg, null, null)
                 sentNow.add(h.person.displayName)
+                WishLog.record(ctx, h.person, T.t("Αυτόματο SMS"))
                 Log.i(TAG, "sent to " + h.person.displayName)
                 true
             } catch (e: Exception) {

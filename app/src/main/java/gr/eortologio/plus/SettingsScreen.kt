@@ -40,6 +40,10 @@ import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.NotificationImportant
+import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -111,6 +115,11 @@ fun SettingsScreen(vm: AppViewModel) {
                         activity.recreate()
                     }
                 })
+            }
+            Divider()
+            ToggleRow(T.t("Μεγάλα γράμματα"), T.t("Όλα τα κείμενα 20% μεγαλύτερα, για εύκολο διάβασμα"),
+                sp.getBoolean("bigText", false), Icons.Rounded.TextIncrease) { v ->
+                sp.edit().putBoolean("bigText", v).apply(); activity.recreate()
             }
         }
 
@@ -269,6 +278,28 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
             Divider()
+            val forgot = ReminderReceiver.forgotOn(ctx)
+            ToggleRow(T.t("«Ξέχασες κάποιον;»"), T.t("Το απόγευμα σου θυμίζει όσους δεν πήραν ακόμα ευχή (μόνο τις μέρες που γιορτάζει κάποιος)"),
+                forgot, Icons.Rounded.NotificationImportant) { v ->
+                put { it.putBoolean("forgotReminder", v) }
+                Thread { ReminderReceiver.scheduleEvening(ctx.applicationContext) }.start()
+            }
+            if (forgot) {
+                Divider()
+                val hours = listOf(17, 18, 19, 20, 21)
+                SettingRow(T.t("Ώρα υπενθύμισης"), String.format(Names.EL, "%02d:00", ReminderReceiver.forgotHour(ctx)), Icons.Rounded.Schedule) {
+                    a.choose(Choice(T.t("Ώρα υπενθύμισης"), hours.map { String.format(Names.EL, "%02d:00", it) },
+                        hours.indexOf(ReminderReceiver.forgotHour(ctx))) { w ->
+                        put { it.putInt("forgotHour", hours[w]) }
+                        Thread { ReminderReceiver.scheduleEvening(ctx.applicationContext) }.start()
+                    })
+                }
+            }
+            Divider()
+            SettingRow(T.t("📜 Ιστορικό ευχών"), T.t("Σε ποιον ευχήθηκες, πότε και πώς"), Icons.Rounded.History) {
+                a.message(Dlg(T.t("Ιστορικό ευχών"), WishLog.history(ctx)))
+            }
+            Divider()
             SettingRow(T.t("🎉 Μηνύματα για γιορτή"), tplSummary(ctx, "tplNameday", Wishes.defNameday()), Icons.Rounded.Celebration) {
                 tpl = Tpl("tplNameday", Wishes.defNameday(), T.t("Μηνύματα για γιορτή"))
             }
@@ -300,6 +331,33 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingRow(T.t("Αποθήκευση αντιγράφου"), T.t("«Δικά μου», μηνύματα, εξαιρέσεις → αρχείο (π.χ. στο Drive)"), Icons.Rounded.Save) { a.exportBackup() }
             Divider()
             SettingRow(T.t("Επαναφορά από αντίγραφο"), T.t("Διάλεξε το αρχείο .json"), Icons.Rounded.Restore) { a.importBackup() }
+            Divider()
+            val folder = AutoBackup.folder(ctx)
+            val last = AutoBackup.last(ctx)
+            SettingRow(T.t("Αυτόματο αντίγραφο κάθε εβδομάδα"),
+                if (folder == null) T.t("Ανενεργό — πάτα και διάλεξε φάκελο (π.χ. Google Drive)")
+                else T.t("Ενεργό · τελευταίο: ") + (if (last > 0) Fmt.short(java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault()).toLocalDate()) else "—"),
+                Icons.Rounded.CloudSync) {
+                if (folder == null) a.pickBackupFolder()
+                else a.choose(Choice(T.t("Αυτόματο αντίγραφο"), listOf(T.t("💾 Αντίγραφο τώρα"), T.t("📁 Άλλος φάκελος"), T.t("✖ Απενεργοποίηση")), -1) { w ->
+                    when (w) {
+                        0 -> scope.launch {
+                            val ok = withContext(Dispatchers.IO) { AutoBackup.runNow(ctx) }
+                            Wishes.toast(ctx, if (ok) T.t("Αποθηκεύτηκε ✓") else T.t("Δεν ήταν δυνατή η εγγραφή σε αυτόν τον φάκελο"))
+                            tick++
+                        }
+                        1 -> a.pickBackupFolder()
+                        else -> { AutoBackup.setFolder(ctx, null); tick++ }
+                    }
+                })
+            }
+        }
+
+        // ---------------- Ημερολόγιο ----------------
+        SectionTitle(T.t("📅 Ημερολόγιο κινητού"))
+        AppCard {
+            SettingRow(T.t("Εξαγωγή σε ημερολόγιο (.ics)"), T.t("Γενέθλια, γιορτές επαφών και «Δικά μου» για Google Calendar, Outlook, Samsung"),
+                Icons.Rounded.EventAvailable) { a.exportIcs() }
         }
 
         // ---------------- Σχετικά ----------------
@@ -314,7 +372,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     BodyText(T.t("Έκδοση ") + OtaUpdater.currentVersion(ctx), size = 13)
                 }
             }
-            Text(T.t("Ανάπτυξη: Νικόλαος Κ. Παρίδης\nALU DEV TEAM · Πτολεμαΐδα"), color = p.ink, fontSize = 14.sp, lineHeight = 19.sp,
+            Text(T.t("Ανάπτυξη: Nikolaos K. Paridis (aka nikkpap)\nALU DEV TEAM · Πτολεμαΐδα"), color = p.ink, fontSize = 14.sp, lineHeight = 19.sp,
                 modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
             BodyText(T.t("Ελληνικό εορτολόγιο με υπενθυμίσεις και ευχές στις επαφές σου. Όλα τα δεδομένα μένουν στη συσκευή."), size = 13)
             Divider()

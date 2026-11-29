@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Name Days+</string>
     <string name="widget_desc">Who celebrates today and which of your contacts</string>
+    <string name="widget_small_desc">Small: whose name day is today</string>
+    <string name="widget_small_label">Today (small)</string>
 </resources>

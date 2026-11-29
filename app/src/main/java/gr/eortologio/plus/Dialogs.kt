@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.rounded.Delete
@@ -102,6 +104,9 @@ fun WishSheet(h: Hit, onDismiss: () -> Unit) {
     val msg = remember(h, gOverride) { Wishes.message(ctx, h) }
     var blocked by remember { mutableStateOf(AutoWishes.isBlocked(ctx, h.person)) }
     var close by remember { mutableStateOf(Wishes.isClose(ctx, h.person)) }
+    var showCard by remember { mutableStateOf(false) }
+    val wishedWith = remember(h) { WishLog.todayMethod(ctx, h.person) }
+    if (showCard) CardDialog(h, onDismiss = { showCard = false })
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,6 +116,8 @@ fun WishSheet(h: Hit, onDismiss: () -> Unit) {
                     BodyText((if (h.birthday) T.t("🎂 Γενέθλια") else T.t("🎉 Γιορτή · ") + h.reason) + " · " + Fmt.day(h.date), size = 13)
                 }
             }
+            if (wishedWith != null) Text(T.t("✓ Ευχήθηκες σήμερα · ") + wishedWith, color = p.green, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(14.dp))
             Text("«$msg»", color = p.ink, fontSize = 15.sp, lineHeight = 21.sp,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.accentSoft).padding(14.dp))
@@ -119,6 +126,7 @@ fun WishSheet(h: Hit, onDismiss: () -> Unit) {
                 gOverride = g
                 Wishes.setGenderOverride(ctx, h.person, g)
             }
+            SheetRow("🖼️", T.t("Κάρτα ευχών (εικόνα)")) { showCard = true }
             SheetRow("💬", T.t("Αποστολή με SMS")) { Wishes.sms(ctx, h) }
             SheetRow("🟢", "WhatsApp") { Wishes.whatsapp(ctx, h) }
             SheetRow("🟣", "Viber") { Wishes.viber(ctx, h) }
@@ -138,6 +146,37 @@ fun WishSheet(h: Hit, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+/** Προεπισκόπηση της κάρτας ευχών + αποστολή. */
+@Composable
+fun CardDialog(h: Hit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPal.current
+    val bmp = rememberLoad(h) { WishCard.render(ctx, h) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = { Text(T.t("🖼️ Κάρτα ευχών")) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (bmp == null) BodyText(T.t("Ετοιμάζεται…"))
+                else androidx.compose.foundation.Image(
+                    bitmap = bmp.asImageBitmap(), contentDescription = T.t("Κάρτα ευχών"),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MainButton("Viber", Modifier.weight(1f)) { bmp?.let { WishCard.send(ctx, h, it, "com.viber.voip"); onDismiss() } }
+                    MainButton("WhatsApp", Modifier.weight(1f)) { bmp?.let { WishCard.send(ctx, h, it, "com.whatsapp"); onDismiss() } }
+                }
+                Spacer(Modifier.height(8.dp))
+                MainButton(T.t("📤 Άλλη εφαρμογή"), Modifier.fillMaxWidth(), filled = false) { bmp?.let { WishCard.send(ctx, h, it, null); onDismiss() } }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(T.t("Κλείσιμο")) } },
+    )
 }
 
 /** Άνδρας / Γυναίκα / Αυτόματο — για τις λέξεις «ευτυχισμένος/η» κ.λπ. στην ευχή. */

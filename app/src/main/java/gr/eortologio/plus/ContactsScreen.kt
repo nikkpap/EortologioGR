@@ -104,6 +104,8 @@ fun ContactCard(h: Hit, today: LocalDate, buttons: Boolean) {
                     color = if (dd == 0L) p.pink else p.sub, fontSize = 13.sp,
                     fontWeight = if (dd == 0L) FontWeight.SemiBold else FontWeight.Normal)
             }
+            if (dd == 0L && h.person.key in remember(h) { WishLog.wishedToday(ctx) })
+                Text("✓", color = p.green, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
             IconButton(onClick = { a.openWish(h) }) { Icon(Icons.Rounded.MoreVert, T.t("Περισσότερα"), tint = p.sub) }
         }
         if (buttons) Row(Modifier.fillMaxWidth().padding(top = 12.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
